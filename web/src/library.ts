@@ -1,3 +1,4 @@
+import { algorithms } from "./Algorithms";
 const bodies = import.meta.glob(
   [
     "../../*.md",
@@ -177,6 +178,7 @@ export const labs = [
     file: 3,
     art: "blocks",
   },
+  ...algorithms,
 ];
 export const reading = (file: string) => "#/read/" + encodeURIComponent(file);
 export function lookup(file: string, url: string) {

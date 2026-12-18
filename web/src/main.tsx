@@ -100,6 +100,7 @@ function Hero() {
 }
 function App() {
   const [url, setUrl] = useState(location.hash);
+  const [topic, setTopic] = useState("All");
   const [query, setQuery] = useState(""),
     [filter, setFilter] = useState("All"),
     [list, setList] = useState(false);
@@ -163,7 +164,8 @@ function App() {
     page === "saved"
       ? saved.includes(t.key)
       : page === "labs"
-        ? t.category === "Playgrounds"
+        ? t.category === "Playgrounds" &&
+          (topic === "All" || paths[labs[+t.id].path].category === topic)
         : (filter === "All"
             ? t.category !== "Playgrounds"
             : filter === t.category) && matching(t.name + " " + t.desc),
@@ -339,6 +341,16 @@ function App() {
               )}
             </div>
             <div className="filters">
+              {page === "labs" &&
+                ["All", "Algorithms", "Systems"].map((c) => (
+                  <button
+                    key={c}
+                    className={topic === c ? "chosen" : ""}
+                    onClick={() => setTopic(c)}
+                  >
+                    {c}
+                  </button>
+                ))}
               {!page &&
                 ["All", "Systems", "Algorithms", "AI", "Playgrounds"].map(
                   (c) => (

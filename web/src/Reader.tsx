@@ -1,3 +1,4 @@
+import CodeBlock from "./CodeBlock";
 import { use, useEffect, useState, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -85,11 +86,6 @@ export default function Reader({
       </div>
       <div className="reader">
         <aside>
-          {path?.files.map((f) => (
-            <a key={f} className={f === file ? "mint" : ""} href={reading(f)}>
-              {title(f)}
-            </a>
-          ))}
           {labs.map(
             (l, i) =>
               pathsFile(l.path, l.file) && (
@@ -99,6 +95,11 @@ export default function Reader({
                 </a>
               ),
           )}
+          {path?.files.map((f) => (
+            <a key={f} className={f === file ? "mint" : ""} href={reading(f)}>
+              {title(f)}
+            </a>
+          ))}
         </aside>
         <article ref={container}>
           <Markdown
@@ -108,12 +109,27 @@ export default function Reader({
               a: ({ href, children }) => (
                 <a href={href ? lookup(file, href) : undefined}>{children}</a>
               ),
-              code: ({ className, children }) =>
-                className === "language-mermaid" ? (
-                  <Diagram code={String(children)} />
-                ) : (
-                  <code>{children}</code>
-                ),
+              pre: ({ node, children }) => {
+                const code = node?.children[0];
+                if (code?.type !== "element" || code.tagName !== "code")
+                  return <pre>{children}</pre>;
+                const lang = String(code.properties.className || "").replace(
+                  /^language-/,
+                  "",
+                );
+                const source = code.children
+                  .map((c) => (c.type === "text" ? c.value : ""))
+                  .join("")
+                  .replace(/\n$/, "");
+                if (lang === "mermaid")
+                  return (
+                    <div className="diagramBox">
+                      <Diagram code={source} />
+                    </div>
+                  );
+                if (!lang || lang === "text") return <pre>{children}</pre>;
+                return <CodeBlock language={lang} source={source} />;
+              },
               table: ({ children }) => (
                 <div className="table">
                   <table>{children}</table>

@@ -88,6 +88,81 @@ try {
     );
     console.log("solved", i);
   }
+  await visit("labs");
+  await click("Algorithms");
+  assert.equal(await page.locator(".card").count(), 7);
+  const play = async (label) =>
+    page
+      .locator(".algorithm")
+      .getByRole("button", { name: label, exact: true })
+      .click();
+  for (let k = 0; k < 6; k++) {
+    await visit("lab/" + (8 + k));
+    await page.waitForSelector(".algorithm");
+    await size();
+    for (let s = 0; s < 3; s++) {
+      if (s) await page.locator(".shuffle").click();
+      switch (k) {
+        case 0:
+          for (let n = 0; n < [4, 1, 3][s]; n++) await play("Slide right");
+          await play("Check window");
+          break;
+        case 1:
+          for (const direction of ["R", "RLRL", "RLR"][s])
+            await play("Move " + direction);
+          await play("Confirm pair");
+          break;
+        case 2: {
+          const arr = [
+            [4, 2, 5, 1, 3],
+            [3, 5, 1, 4, 2],
+            [5, 2, 4, 3, 1],
+          ][s];
+          for (let j = arr.length - 1; j > 0; j--)
+            for (let i = 0; i < j; i++) {
+              if (arr[i] > arr[i + 1]) {
+                await play("Swap");
+                [arr[i], arr[i + 1]] = [arr[i + 1], arr[i]];
+              } else await play("Keep");
+            }
+          break;
+        }
+        case 3:
+          for (const a of ["+++---", "++!", "++-+--"][s])
+            await play(a === "+" ? "Push" : a === "-" ? "Pop" : "Reject");
+          break;
+        case 4:
+          for (const v of ["ABCDEFG", "EBFACDG", "CABFGDE"][s]) await play(v);
+          break;
+        case 5:
+          for (const v of [
+            [8, 12, 10],
+            [8, 4, 2],
+            [8, 4, 6],
+          ][s])
+            await play(String(v));
+          break;
+      }
+      assert.match(
+        await page.locator(".task p").innerText(),
+        /Solved/,
+        k + " input " + s,
+      );
+      assert.equal(
+        await page.locator(".score").innerText(),
+        460 + k * 50 + " XP",
+      );
+    }
+    console.log("Solved all inputs", k + 8);
+  }
+  await visit("read/stack.md");
+  await page.waitForSelector(".snippet .hljs-type");
+  await size();
+  const first = page.locator(".snippet").first();
+  await first.getByRole("button", { name: "Wrap lines" }).click();
+  await first.locator("pre.wrapped").waitFor();
+  await first.getByRole("button", { name: "Copy" }).click();
+  await first.getByText("Copied").waitFor();
   await visit("path/0");
   let links = await page
     .locator(".lesson a")

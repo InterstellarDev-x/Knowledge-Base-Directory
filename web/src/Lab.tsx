@@ -1,3 +1,4 @@
+import { Algorithm, algorithms } from "./Algorithms";
 import { Traffic } from "./Traffic";
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -67,6 +68,7 @@ export default function Lab({
     [note, msg] = useState(""),
     [bounds, limit] = useState([0, 14]),
     [queue, Q] = useState(0);
+  const [revision, refresh] = useState(0);
   const [lo, hi] = bounds;
   function reset() {
     set(defaults[index]);
@@ -74,6 +76,7 @@ export default function Lab({
     msg("");
     limit([0, 14]);
     Q(0);
+    refresh((n) => n + 1);
   }
   function check(ok: boolean, why: string) {
     msg(
@@ -340,7 +343,7 @@ export default function Lab({
         </>
       );
       break;
-    default:
+    case 7:
       view = (
         <>
           {slider("Pool size", a, set, 1, 20)}
@@ -357,6 +360,15 @@ export default function Lab({
           </p>
           {controls(a === 5, "How many batches of 50 ms fit into 200 ms?")}
         </>
+      );
+      break;
+    default:
+      view = (
+        <Algorithm
+          key={revision}
+          kind={index - defaults.length}
+          check={check}
+        />
       );
   }
   return (
@@ -385,7 +397,9 @@ export default function Lab({
             <Trophy />
             {done ? "Completed" : "Challenge · 50 XP"}
           </small>
-          <h3>{questions[index]}</h3>
+          <h3>
+            {questions[index] ?? algorithms[index - defaults.length].question}
+          </h3>
           <p className="mint" aria-live="polite">
             {note}
           </p>

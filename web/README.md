@@ -21,13 +21,13 @@ npm run build
 npm run preview -- --port 4184 --strictPort
 ```
 
-In another terminal, run `npm run test:browser` from this folder with Google Chrome installed. Set `SITE_URL` to test another local server. The smoke test uses a fresh browser context and checks the catalog, bookmarks, progress, the eight playgrounds and the networking diagrams.
+In another terminal, run `npm run test:browser` from this folder with Google Chrome installed. Set `SITE_URL` to test another local server. The smoke test uses a fresh browser context and checks the catalog, bookmarks, progress, the fourteen playgrounds and the networking diagrams.
 
 To host the site, serve the contents of `web/dist/` on a static host. Assets use relative paths and navigation uses URL hashes, so a repository subdirectory works without server rewrites. Rebuild after editing the lessons.
 
 ## Authoring
 
-- Edit the original Markdown. Vite reads headings for the catalog and loads the full text when a lesson opens. The reader supports GFM, sanitized HTML, expandable answers and Mermaid.
+- Edit the original Markdown. Vite reads headings for the catalog and loads the full text when a lesson opens. The reader supports GFM, sanitized HTML, expandable answers, highlighted code with copy and wrap controls, and Mermaid.
 - The paths and ordering live in `src/library.ts`. Folder-based paths pick up new Markdown files in their existing folders. Add new source directories to both glob patterns. The curated algorithm path uses an explicit list.
 - Add playground metadata in `src/library.ts` and the corresponding model and checks in `src/Lab.tsx`. Append entries to preserve existing numeric identifiers in saved links.
 - The load-balancing model uses one-second time steps, equal routing, a fixed service rate and an unbounded queue. The animated dots illustrate traffic. The TCP, HTTP and pool models also simplify real protocols and scheduling for practice.
