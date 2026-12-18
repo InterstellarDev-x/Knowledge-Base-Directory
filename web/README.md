@@ -36,3 +36,9 @@ To host the site, serve the contents of `web/dist/` on a static host. Assets use
 ## Static lesson diagrams
 
 The reader uses StudyFigure for untagged and text fences. It recognizes aligned reference tables, pairs, arrow sequences and client/server exchanges. The learning paths and more complex architecture diagrams have hand-authored layouts in src/figures.ts. The key is the signature of the normalized Markdown block. After changing a source diagram, review its layout and update its key to match. Unrecognized blocks retain their original text. Mermaid and language-tagged source code use separate renderers.
+
+## Chapter exports
+
+In any open lesson, select Export to copy the original Markdown or download a Markdown or standalone HTML file. The HTML version includes styled code, static figures and expanded answers. If Mermaid is still unavailable after five seconds, its diagram source is preserved. Links to other lessons return to the site. Export happens in the browser and sends nothing to an AI provider.
+
+With the production preview running, use node tests/export.mjs to check the clipboard fallback, Markdown fidelity and offline HTML.

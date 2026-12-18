@@ -1,3 +1,4 @@
+import ChapterExport from "./ChapterExport";
 import StudyFigure from "./StudyFigure";
 import CodeBlock from "./CodeBlock";
 import { useEffect, useState, useRef, type ReactNode } from "react";
@@ -138,6 +139,7 @@ function Lesson({
           {path?.name || "Catalog"}
         </a>
         {bookmark}
+        <ChapterExport file={file} markdown={markdown} article={container} />
         <button className="primary" onClick={finish}>
           <CheckCircle2 />
           {done ? "Completed" : "Mark complete"}

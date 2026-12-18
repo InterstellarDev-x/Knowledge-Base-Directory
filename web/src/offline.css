@@ -1,0 +1,132 @@
+:root {
+  --mint: #73f1bd;
+  --line: #35393f;
+  --mono: ui-monospace, monospace;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0 auto;
+  padding: 4vw;
+  width: min(100%, 960px);
+  background: #101113;
+  color: #d9dce2;
+  font:
+    16px/1.75 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+h3,
+h4 {
+  color: white;
+  line-height: 1.28;
+  margin: 1.3em 0 0.6em;
+}
+article > h1:first-child {
+  margin-top: 0;
+}
+a,
+summary {
+  color: var(--mint);
+}
+summary {
+  cursor: pointer;
+}
+details,
+blockquote {
+  background: #1b2124;
+  padding: 14px 18px;
+  border-radius: 8px;
+}
+blockquote {
+  margin: 1em 0;
+  border-left: 3px solid var(--mint);
+}
+hr {
+  border: none;
+  border-bottom: 1px solid var(--line);
+  margin: 32px 0;
+}
+code,
+pre {
+  font: 14px/1.6 var(--mono);
+  color: #b9ecd8;
+}
+pre,
+.table,
+.diagramBox {
+  overflow: auto;
+  max-width: 100%;
+}
+pre {
+  border: 1px solid var(--line);
+  padding: 16px;
+  background: #151a21;
+  border-radius: 9px;
+}
+pre code.hljs {
+  background: none;
+  padding: 0;
+}
+.diagramBox > code {
+  white-space: pre;
+  display: block;
+}
+.diagram {
+  text-align: center;
+}
+.diagram svg {
+  min-width: 510px;
+}
+table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+th,
+td {
+  padding: 8px 12px;
+  border: 1px solid #45484d;
+}
+svg.lucide {
+  flex-shrink: 0;
+}
+@media print {
+  body {
+    color: #151515;
+    background: white;
+    padding: 0;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: black;
+  }
+  a,
+  summary {
+    color: #086049;
+  }
+  blockquote,
+  details {
+    background: #eee;
+  }
+  pre {
+    white-space: pre-wrap;
+  }
+  pre code.hljs {
+    white-space: pre-wrap;
+  }
+  figure,
+  .diagramBox,
+  pre {
+    break-inside: avoid;
+    print-color-adjust: exact;
+  }
+  .studyFigure {
+    color: #ddd;
+  }
+}
