@@ -76,6 +76,20 @@ In practice, engineers mostly talk about **L3 (IP), L4 (TCP/UDP), and L7 (HTTP)*
 
 When engineers say "L4 load balancer" or "L7 routing," they are using OSI layer numbers to describe what level the decision is made at — what information the system can see and act on.
 
+### What gets wrapped inside a frame?
+
+Follow a small HTTP/1.1 request over plain TCP on an Ethernet LAN. Each layer adds information for a different decision.
+
+```mermaid
+flowchart TD
+    H["HTTP request · GET /users"] -->|Add ports and sequence number| T["TCP segment · 54321 → 80"]
+    T -->|Add source and destination IPs| I["IP packet · laptop → server"]
+    I -->|Add link header and trailer| F["Ethernet frame · laptop → gateway"]
+    F -->|Router removes the link header and trailer| R["Forward the IP packet in a new frame"]
+```
+
+**Why is the gateway the frame destination?** The server is off the LAN. The laptop addresses the first frame to its next hop. The IP destination still identifies the server.
+
 ---
 
 ## Layer 3 — IP Addresses
@@ -194,7 +208,7 @@ Layer 4 adds the missing guarantees — but in two very different ways depending
 TCP is the **reliable, ordered, connection-oriented** transport protocol. It is what HTTP, databases, SSH, email, and most internet protocols use.
 
 **What TCP provides:**
-- **Reliability:** Every packet is acknowledged. If an acknowledgment doesn't arrive, the packet is retransmitted.
+- **Reliability:** TCP acknowledges bytes cumulatively. ACK 3001 means the receiver has all bytes through 3000 and expects 3001 next. One ACK can cover multiple segments. TCP retransmits missing data when it detects loss.
 - **Ordering:** Packets are numbered (sequence numbers). The receiver reassembles them in order, even if they arrive out of order.
 - **Flow control:** The receiver advertises how much buffer space it has (the window size). The sender doesn't send faster than the receiver can consume.
 - **Congestion control:** TCP monitors the network and backs off when it detects congestion (more on this in Part 3).
@@ -217,7 +231,7 @@ Client                    Server
   │◄──────────────────────── │
 ```
 
-After these 3 messages (SYN, SYN-ACK, ACK), the connection is established and data can flow. This takes **1.5 round trips** before the first byte of data is sent — a key source of latency.
+The client can send data with its final ACK after **1 round trip (RTT)**. With symmetric delays, the server receives that ACK at 1.5 RTT. The distinction matters when estimating request latency. See [RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.html#section-3.5).
 
 **TCP 4-way termination — closing a connection:**
 
@@ -263,7 +277,7 @@ UDP offers:
 
 **Real-time audio/video:** A video call with Zoom. If a video frame arrives late, you don't want TCP to pause everything waiting for a retransmit — you'd rather drop the frame and continue with the current one. A 200ms-old audio packet is useless; better to skip it. UDP lets the application implement its own "good enough" delivery.
 
-**DNS:** A DNS query is one small packet. The response fits in one small packet. Why do a TCP handshake (1.5 round trips) just to send a tiny query? UDP does it in 0.5 round trips: send query, receive response. If no response arrives, the application retries.
+**DNS:** A small UDP query and reply take **1 RTT** between the client and resolver, plus any time the resolver spends finding the answer. A truncated UDP response can trigger a retry over TCP. [DNS also supports TCP directly](https://www.rfc-editor.org/rfc/rfc7766.html).
 
 **Online games:** Games send position updates many times per second. If the update for frame 45 is lost, frame 46 will be along shortly. Waiting for a retransmit of frame 45 would cause worse problems than just skipping it. Games use UDP with their own application-level logic for reliability where needed (player damage, pickups) and skip reliability for positions.
 
@@ -316,10 +330,10 @@ When you type `google.com`, here's the chain of events:
 
 **Step 2 — Recursive resolver:** Your OS sends the query to a **recursive resolver** — typically provided by your ISP (e.g., Comcast's DNS) or a public resolver (Google's `8.8.8.8`, Cloudflare's `1.1.1.1`). The resolver does the heavy lifting on your behalf.
 
-**Step 3 — Root nameservers:** The resolver queries one of the 13 **root nameservers** (operated by ICANN, Verisign, IANA, etc.). The root doesn't know `google.com`'s IP, but it knows who handles `.com` domains.
+**Step 3 — Root nameservers:** On a cold cache, the resolver asks a root server for a referral to the `.com` nameservers.
 ```
 Resolver: "Who handles .com?"
-Root:     "Ask 198.41.0.4 (Verisign, the .com TLD nameserver)"
+Root:     "Here are the nameservers for .com and their addresses."
 ```
 
 **Step 4 — TLD nameserver:** The resolver asks the `.com` TLD nameserver.
@@ -336,13 +350,36 @@ Google NS: "142.250.80.46, TTL 300"
 
 **Step 6 — Returned to you:** The resolver caches the result (for 300 seconds in this example) and returns it to your OS, which caches it, and passes it to the browser.
 
-```
-You → Recursive Resolver → Root NS → TLD NS → Authoritative NS
-                    ◄──────────────────────────────────────────
-                    (answer cached at resolver for TTL seconds)
+### Which DNS lookups can we skip?
+
+Assume the browser and OS both missed their caches. Here are two possible paths for a single A record.
+
+```mermaid
+sequenceDiagram
+    participant C as OS resolver
+    participant R as Recursive resolver
+    participant Root as Root
+    participant T as .com
+    participant A as Authoritative
+    C->>R: A for api.example.com?
+    alt Fresh answer in cache
+        R-->>C: Address and remaining TTL
+    else No answer or delegation cached
+        R->>Root: Find .com
+        Root-->>R: .com nameservers
+        R->>T: Find example.com
+        T-->>R: example.com nameservers
+        R->>A: A for api.example.com?
+        A-->>R: Address and TTL
+        R-->>C: Address and TTL
+    end
 ```
 
-This entire chain typically takes **20–100 ms** the first time. After that, it's served from cache in <1 ms.
+**Interview question** · What if only the delegation is cached?
+
+The resolver can ask the authoritative server directly if it has a usable address for that server.
+
+A local cache hit avoids the network. A hit at a remote resolver still costs a round trip.
 
 ### GeoDNS
 
@@ -359,12 +396,12 @@ HTTP (HyperText Transfer Protocol) is the application-layer protocol used by web
 In HTTP/1.0 (1996), every request required a brand new TCP connection:
 
 ```
-Client → TCP handshake → Server    (1.5 RTT overhead)
+Client → TCP handshake → Server    (1 RTT overhead)
 Client → GET /index.html → Server
 Client ← 200 OK + HTML ← Server
 Client → TCP close
 
-Client → TCP handshake → Server    (1.5 RTT overhead again!)
+Client → TCP handshake → Server    (1 RTT overhead again!)
 Client → GET /style.css → Server
 Client ← 200 OK + CSS ← Server
 Client → TCP close
@@ -378,7 +415,7 @@ For a page with 30 resources (HTML + CSS + JS + images), this means 30 TCP hands
 HTTP/1.1 (1997, still widely used today) introduced **persistent connections** (keep-alive):
 
 ```
-Client → TCP handshake → Server    (1.5 RTT — only once)
+Client → TCP handshake → Server    (1 RTT — only once)
 Client → GET /index.html → Server
 Client ← 200 OK + HTML ← Server
 Client → GET /style.css → Server   (no new handshake!)
@@ -518,7 +555,7 @@ A **socket** is the combination of IP address + port that uniquely identifies a 
 
 This 4-tuple is called the **socket pair**. Even though a server has one IP and one port (e.g., `192.168.1.1:80`), it can maintain millions of simultaneous connections because each connection's source (client IP + client port) is unique.
 
-This is why a web server doesn't run out of connections from the server's port perspective — port 80 can accept unlimited connections as long as each client IP + port combination is unique.
+A single listening port can serve many clients. The available address and port combinations, file descriptors, memory and other system limits bound the connection count.
 
 ---
 
@@ -546,13 +583,11 @@ Connection established
 
 **Step 3 — TLS handshake (for HTTPS):**
 ```
-→ ClientHello (supported cipher suites, random number)
-← ServerHello (chosen cipher suite, certificate, random number)
-← Certificate (server's TLS certificate signed by a CA)
-→ Key exchange (establish shared secret)
-← Finished
+→ ClientHello with key share
+← ServerHello with key share
+← EncryptedExtensions, Certificate, CertificateVerify, Finished
 → Finished
-Encrypted channel established
+The client can now send its HTTP request over TLS 1.3.
 ```
 (TLS is covered in depth in Part 2)
 
@@ -592,7 +627,8 @@ DNS lookup: 20–50ms (first time) / <1ms (cached)
 TCP handshake: 1 RTT ≈ 20–100ms (depends on distance)
 TLS handshake: 1–2 RTT ≈ 20–200ms (TLS 1.3 = 1 RTT; TLS 1.2 = 2 RTT)
 Server processing: 10–200ms
-Total: ~100–500ms for a simple API request
+HTTP request and first response byte: 1 RTT ≈ 20–100ms, excluding processing
+Total to first byte: ~90–650ms with these ranges and uncached DNS
 ```
 
 This breakdown explains why latency matters so much in distributed systems. The network itself — before your server even processes anything — can account for 100–300ms for users far from your servers. CDNs, edge computing, and keeping TCP connections alive all attack this overhead.
@@ -676,7 +712,7 @@ IPv6                   128-bit, practically unlimited
 CIDR /24               256 addresses; /16 = 65K; /8 = 16M
 ARP                    Resolves IP → MAC address via broadcast on local network
 ARP spoofing           Attacker claims to be the gateway; mitigated by Dynamic ARP Inspection
-TCP handshake          SYN → SYN-ACK → ACK (1.5 RTT before data)
+TCP handshake          SYN → SYN-ACK → ACK (1 RTT before data)
 TCP guarantees         Reliability, ordering, flow control, congestion control
 UDP                    Fire-and-forget; used for DNS, video/audio, games
 DNS resolution         Client → recursive resolver → root → TLD → authoritative

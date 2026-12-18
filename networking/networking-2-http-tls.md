@@ -32,7 +32,7 @@ HTTP/1.1 has a fundamental performance limitation called **Head-of-Line (HOL) bl
 
 ### Head-of-Line Blocking
 
-In HTTP/1.1, a TCP connection can only process one request at a time. If request A is slow to process (maybe it queries a slow database), requests B and C must wait behind it — they are "blocked" by the head of the line.
+Browsers typically send one request at a time per HTTP/1.1 connection. Pipelining permits multiple outstanding requests, but responses must arrive in request order. A slow response can hold up everything behind it.
 
 ```
 Connection 1: ──[req A (slow)]────────────────────────── [req D]──
@@ -43,7 +43,7 @@ Time ─────────────────────────
 ```
 
 The browser's workaround: **open 6 parallel TCP connections per domain**. This partly solves HOL blocking (6 requests can proceed simultaneously) but creates new problems:
-- Each connection requires a TCP + TLS handshake: 2–4 RTT overhead, multiplied by 6
+- Each new connection needs its own handshake. Parallel handshakes can overlap, so six connections do not imply six times the elapsed delay.
 - Each connection consumes server memory and CPU
 - Competing connections fight over bandwidth, causing congestion
 
@@ -124,7 +124,7 @@ Before diving into HTTP/3, we need to understand TLS — because HTTP/3 is built
 **TLS (Transport Layer Security)** is the protocol that makes HTTPS secure. It sits between TCP (Layer 4) and HTTP (Layer 7). TLS provides three things:
 
 1. **Confidentiality:** Data is encrypted. Even if someone intercepts the packets, they see ciphertext, not your password or credit card number.
-2. **Integrity:** Data cannot be tampered with in transit without detection. Every TLS record has a message authentication code (MAC); if the data is altered, the MAC check fails.
+2. **Integrity:** TLS 1.3 uses authenticated encryption. If a protected record is altered, verification fails.
 3. **Authentication:** The server proves it is who it claims to be, using a certificate signed by a trusted Certificate Authority (CA). This prevents impersonation attacks.
 
 ### Certificates and Certificate Authorities
@@ -150,14 +150,14 @@ When you connect to `bank.com`:
 
 ### The TLS 1.2 Handshake (2-RTT)
 
-TLS 1.2 requires 2 full round trips before encrypted data can flow — on top of the 1.5 RTT for the TCP handshake. That's 3.5 RTT before your first byte of HTTPS data.
+Count from the first TCP SYN until the client can **send the HTTP request**. With a new TCP connection and a typical full TLS 1.2 handshake, that takes 1 RTT for TCP plus 2 RTT for TLS. Assume DNS is complete and ignore processing time, loss and connection reuse.
 
 ```
 Client                              Server
   │                                   │
   │──── TCP SYN ──────────────────────►│
   │◄─── TCP SYN-ACK ──────────────────│
-  │──── TCP ACK ──────────────────────►│   (TCP handshake: 1.5 RTT)
+  │──── TCP ACK ──────────────────────►│   (TCP handshake: 1 RTT)
   │                                   │
   │──── ClientHello ──────────────────►│   (TLS starts here)
   │     (supported ciphers, random)   │
@@ -170,43 +170,53 @@ Client                              Server
   │◄─── ChangeCipherSpec ─────────────│
   │◄─── Finished (encrypted) ─────────│   (1 more RTT for key confirmation)
   │                                   │
-  │──── GET / HTTP/1.1 ───────────────►│   (first actual HTTP request: 3.5 RTT total)
+  │──── GET / HTTP/1.1 ───────────────►│   (first actual HTTP request: 3 RTT total)
 ```
 
-3.5 RTT for a US-to-Europe request (150ms RTT) = **525ms** before the first byte of data. This motivated TLS 1.3.
+At 150 ms RTT, the client sends its request after **450 ms**. Allow another 150 ms for the request and first response byte, plus server processing time.
 
 ### TLS 1.3 — The Modern Version (1-RTT, 0-RTT)
 
 TLS 1.3 (2018) reduces the handshake to **1 RTT** (from 2) by combining several steps:
 
-```
-Client                              Server
-  │──── TCP handshake ───────────────►│   (1.5 RTT)
-  │──── ClientHello + Key Share ──────►│   (sends key material immediately)
-  │◄─── ServerHello + Key Share ──────│
-  │◄─── Certificate + Finished ───────│   (1 RTT for TLS)
-  │──── Finished ─────────────────────►│
-  │──── GET / (encrypted) ────────────►│   (first request: 2.5 RTT total)
+Assume an 80 ms RTT with equal one-way delays. Each timestamp marks when the sender starts a flight of messages. Assume a fresh connection, negligible processing time and no retries.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Server
+    C->>S: 0 ms · SYN
+    S-->>C: 40 ms · SYN + ACK
+    C->>S: 80 ms · ACK and TLS ClientHello with key share
+    Note over S: 120 ms · Final TCP ACK arrives
+    S-->>C: 120 ms · ServerHello and encrypted handshake messages
+    C->>S: 160 ms · Finished followed by HTTP request
+    S-->>C: 200 ms · HTTP response begins
+    Note over C: 240 ms · First response byte arrives
 ```
 
-**0-RTT (Session Resumption):** If you've connected to this server before, TLS 1.3 can skip the handshake entirely on reconnection using a **pre-shared key** from the previous session. The first HTTP request is sent with the very first packet — 0 RTT overhead for TLS.
+**Interview question** · What does connection reuse save?
 
-```
-Client                              Server
-  │──── TCP SYN + ClientHello + GET / ►│   (data sent immediately!)
-  │◄─── SYN-ACK + 200 OK ─────────────│
+With a ready connection the request can leave immediately. The first response byte takes about 80 ms instead of 240 ms under these assumptions.
+
+**0-RTT early data:** On resumption, a client with an eligible pre-shared key can send encrypted application data alongside ClientHello. The TLS handshake continues. On a fresh ordinary TCP connection, TCP setup still costs one RTT.
+
+```text
+Client → Server    ClientHello + early request (after TCP setup)
+Server → Client    ServerHello + handshake messages accepting or rejecting early data
+Client → Server    Finished
 ```
 
-**0-RTT security caveat:** 0-RTT data is vulnerable to **replay attacks** — an attacker who captures the first packet can re-send it later to replay the request. For this reason, 0-RTT should only be used for **idempotent requests** (GET, not POST to process a payment). Servers that use 0-RTT for state-changing operations have a real security vulnerability.
+**Interview question · Would you send a payment as early data?** No. Early data can be replayed, and the server can decline it. Restrict it to requests the application can safely repeat. See [TLS 1.3 early data](https://www.rfc-editor.org/rfc/rfc8446.html#section-2.3).
 
 ### How the Key Exchange Works (simplified)
 
 TLS uses **asymmetric cryptography** for the handshake and **symmetric cryptography** for the actual data. Why both?
 
-- **Asymmetric (RSA, ECDH):** Uses a public key (shared openly) and a private key (secret). Anyone can encrypt with the public key; only the private key can decrypt. Very secure but **slow** (100x slower than symmetric).
+- **Asymmetric cryptography:** In a typical TLS 1.3 handshake, the certificate key signs the handshake transcript. Ephemeral Diffie–Hellman (ECDHE) lets the peers independently compute a shared secret.
 - **Symmetric (AES):** Same key encrypts and decrypts. Very fast, but how do you securely share the key when the channel isn't yet secure? That's the bootstrapping problem.
 
-**TLS solves this:** Use asymmetric crypto to securely exchange a symmetric key, then use the symmetric key for all actual data transfer. The expensive asymmetric operation happens only once per connection.
+**How TLS combines them:** Both sides derive symmetric traffic keys from the shared secret and handshake transcript. They use those keys to protect application data.
 
 Modern TLS uses **ECDHE (Elliptic Curve Diffie-Hellman Ephemeral)** for key exchange — more secure than RSA because even if the server's private key is later compromised, past sessions can't be decrypted (this property is called **Perfect Forward Secrecy**).
 
@@ -220,7 +230,7 @@ HTTP/3 is the answer to HTTP/2's TCP-level HOL blocking problem. The radical sol
 
 **QUIC** (Quick UDP Internet Connections) was developed by Google (2012), standardized by IETF (2021). HTTP/3 runs on top of QUIC instead of TCP.
 
-QUIC runs over **UDP** but reimplements reliability, ordering, congestion control, and TLS — but does so per-stream instead of for the entire connection.
+QUIC uses UDP and integrates TLS 1.3. Each reliable stream has its own byte sequence. Streams on the same path share congestion control.
 
 ```
 HTTP/1.1:  HTTP → TCP → IP
@@ -229,40 +239,45 @@ HTTP/3:    HTTP → QUIC (reliability + TLS + streams) → UDP → IP
 ```
 
 **Why build on UDP?**
-- UDP packets are processed by all routers and middleboxes. QUIC being UDP means it works everywhere (no firewall issues unlike a new transport protocol).
+- UDP allows QUIC to run in user space. Some networks block UDP, so [HTTP/3 clients can fall back to TCP-based HTTP](https://www.rfc-editor.org/rfc/rfc9114.html#section-3.1).
 - UDP has no built-in connection state — QUIC implements its own, with better properties than TCP.
 
 ### What QUIC improves
 
 **Eliminating TCP-level HOL blocking:**
 
-In QUIC, each stream is independent. If a packet for stream 2 is lost, only stream 2 stalls waiting for the retransmit. Streams 1 and 3 continue unaffected.
+Suppose the missing packet contains only data for response B. Later data for C arrives intact. Assume C has no dependency on B.
 
+```mermaid
+flowchart TD
+    L["Loss of B · C arrives next"] --> H["HTTP/2 over TCP"]
+    L --> Q["HTTP/3 over QUIC"]
+    H --> T["Gap in the shared byte stream"]
+    T --> W["C waits for missing bytes"]
+    W --> D["Deliver B and C after recovery"]
+    Q --> S["Gap in stream B"]
+    S --> C["Deliver C immediately"]
+    S --> B["Resume B after recovery"]
 ```
-HTTP/2 over TCP (HOL blocking at TCP level):
-Lost packet → entire connection stalls → all streams wait
 
-HTTP/3 over QUIC:
-Lost packet for stream 2 → only stream 2 stalls
-Streams 1 and 3 continue flowing
-```
-
-On lossy mobile networks (1–3% packet loss is common on poor 4G), this makes a significant difference.
+A [QUIC packet](https://www.rfc-editor.org/rfc/rfc9000.html#section-2) can carry data from multiple streams. Loss can delay each affected stream, and reduced congestion limits can slow the whole connection.
 
 **Faster connection establishment:**
 
-QUIC combines the transport handshake and TLS 1.3 into a single 1-RTT handshake. TCP + TLS 1.2 required 3.5 RTT. TCP + TLS 1.3 requires 2.5 RTT. QUIC + TLS 1.3 requires **1 RTT** (or 0-RTT for resumption).
+With DNS complete, full handshakes and negligible processing time, these are the idealized timings. Assume the client already knows HTTP/3 is available.
 
-```
-TCP + TLS 1.3:   TCP(1.5 RTT) + TLS 1.3(1 RTT) = 2.5 RTT before first byte
-QUIC + TLS 1.3:  Combined handshake = 1 RTT before first byte
-```
+| Connection | Client sends request | Client receives first response byte |
+|---|---:|---:|
+| New TCP + TLS 1.2 | 3 RTT | 4 RTT |
+| New TCP + TLS 1.3 | 2 RTT | 3 RTT |
+| New QUIC + TLS 1.3 | 1 RTT | 2 RTT |
+| Reused ready connection | Immediately | 1 RTT |
 
 **Connection migration:**
 
 TCP connections are identified by (source IP, source port, destination IP, destination port). If you switch from Wi-Fi to 4G, your IP changes → the TCP connection is broken. You have to start over.
 
-QUIC connections are identified by a **Connection ID** — a random value chosen by the client, not tied to any IP address. When you switch networks, the QUIC connection migrates seamlessly. Your video call continues without interruption.
+QUIC endpoints issue connection IDs that let peers recognize a connection when the network address changes. A client switching from Wi-Fi to cellular can migrate if the new path works and migration is permitted. Path validation can delay the transition.
 
 **Always encrypted:**
 
@@ -447,8 +462,8 @@ HTTP/2 HPACK             Header compression, ~85% reduction
 HTTP/2 weakness          TCP-level HOL blocking remains; bad on lossy networks
 QUIC                     Runs on UDP; reliability/TLS/streams per-stream not per-connection
 HTTP/3                   HTTP over QUIC; 1-RTT handshake; connection migration; always TLS
-TLS 1.2                  2-RTT handshake; 3.5 RTT total with TCP
-TLS 1.3                  1-RTT handshake; 2.5 RTT total; 0-RTT resumption
+TLS 1.2                  2-RTT handshake; 3 RTT total with TCP
+TLS 1.3                  1-RTT handshake; 2 RTT total; optional early data
 TLS purpose              Confidentiality + integrity + authentication (certificates + CA)
 Perfect Forward Secrecy  ECDHE; past sessions safe even if private key later compromised
 WebSockets               Bidirectional, persistent; HTTP upgrade; needs heartbeats at scale

@@ -113,7 +113,7 @@ BBR is especially effective for:
 
 **Why congestion control matters for system design:**
 - File transfer performance (S3 uploads, DB backups) is heavily influenced by TCP congestion control. A 10 Gbps link doesn't mean you'll get 10 Gbps throughput if RTT is high — the TCP window size limits you.
-- **Bandwidth-delay product:** The maximum amount of data "in flight" = bandwidth × RTT. A 1 Gbps link with 100ms RTT can have at most 100 Mbps × 0.1s = 12.5 MB in flight. `cwnd` must be at least 12.5 MB to fully utilize the link.
+- **Bandwidth-delay product (BDP):** Estimate the data needed in flight to keep a path busy. At 1 Gbps and 100 ms RTT, `1,000,000,000 bits/s × 0.1 s ÷ 8 = 12.5 MB`. Both the congestion window and receiver window need to allow roughly that much data. Extra queued data can increase RTT.
 - In practice, this means long-distance TCP connections (US to Asia, ~200ms RTT) on high-bandwidth links are limited by the speed at which the congestion window can grow — not by the raw link capacity.
 
 ---
@@ -215,7 +215,7 @@ Because BGP's shortest path is not geographic (it's based on AS hop count and bu
 
 ### Where Anycast is used
 
-**DNS root servers:** The 13 root server addresses (198.41.0.4, 199.9.14.201, etc.) are Anycast addresses. There are actually 1,800+ physical servers worldwide, all sharing those 13 IPs via Anycast. Every DNS query goes to a nearby root server.
+**DNS root servers:** The 13 named root server identities are served by many instances using Anycast. A recursive resolver can skip the root if it has a usable cached delegation or answer.
 
 **Cloudflare 1.1.1.1 and 8.8.8.8 (Google DNS):** Anycast across hundreds of locations. Your DNS queries go to a server close to you without any client-side configuration.
 
@@ -254,7 +254,29 @@ When your laptop connects to `google.com`, the router:
 3. Stores this mapping in a NAT table: `192.168.1.10:54321 ↔ 203.0.113.42:40001`
 4. When Google responds to `203.0.113.42:40001`, the router looks up the NAT table and forwards the packet to `192.168.1.10:54321`
 
-From Google's perspective, all devices in your home are one machine at `203.0.113.42`.
+The server sees the same public IPv4 address for both clients. Here is how the gateway routes the replies.
+
+### Two clients, one public address
+
+```mermaid
+sequenceDiagram
+    participant A as Laptop
+    participant B as Phone
+    participant N as NAT gateway
+    participant S as Server on port 443
+    A->>N: From 192.168.1.10:54321
+    N->>S: From 203.0.113.42:40001
+    B->>N: From 192.168.1.11:54321
+    N->>S: From 203.0.113.42:40002
+    S-->>N: To 203.0.113.42:40002
+    N-->>B: To 192.168.1.11:54321
+    S-->>N: To 203.0.113.42:40001
+    N-->>A: To 192.168.1.10:54321
+```
+
+**Interview question** · Why can both devices use source port 54321?
+
+Their private IP addresses distinguish them internally. The gateway assigns different external ports for these simultaneous TCP connections to the same destination and uses its mapping table to route replies.
 
 ### Types of NAT
 
@@ -356,7 +378,7 @@ Service "user-service" ClusterIP: 10.96.0.1:80
 
 **How kube-proxy implements this:**
 
-kube-proxy runs on every node and watches the Kubernetes API for Service and Endpoint changes. When a Service is created, kube-proxy programs iptables (or IPVS) rules on each node:
+In a typical Linux cluster, kube-proxy watches Services and EndpointSlices and programs forwarding rules on each node. Here is an example using iptables with three ready endpoints:
 
 ```
 iptables rule (simplified):
@@ -366,13 +388,13 @@ iptables rule (simplified):
   10.244.3.2:8080 (33.3%)"
 ```
 
-This DNAT happens in the kernel before the packet reaches userspace — extremely fast. The Pod IP receiving the connection sees the original client IP (before NAT) thanks to kernel connection tracking.
+For a new connection, the kernel selects an endpoint and translates the destination. Connection tracking keeps the mapping consistent for subsequent packets and reverses the translation for replies. Source IP preservation depends on the traffic path and masquerading settings.
 
-**The iptables scale problem:** iptables rules are processed linearly — a node with 1,000 Services and 10,000 Pods might have 40,000+ iptables rules. Each packet must traverse all relevant rules. At this scale, IPVS (IP Virtual Server) or Cilium eBPF are preferred — O(1) lookup instead of O(N).
+**What changes at scale?** An iptables lookup for a new connection may walk a long list of Service rules. The nftables backend uses maps for more efficient lookups. Kubernetes deprecated IPVS mode in v1.35. Some clusters use an eBPF implementation such as Cilium in place of kube-proxy. See [Kubernetes Service proxy modes](https://kubernetes.io/docs/reference/networking/virtual-ips/).
 
 ### DNS in Kubernetes
 
-Inside a Kubernetes cluster, service discovery uses DNS. Every Service gets a DNS name:
+For a regular ClusterIP Service in a cluster using the default DNS domain, the fully qualified name follows this pattern:
 
 ```
 service-name.namespace.svc.cluster.local
@@ -380,14 +402,29 @@ service-name.namespace.svc.cluster.local
 
 CoreDNS (the Kubernetes DNS server) resolves this to the Service's ClusterIP.
 
-```
-Pod A queries DNS: "user-service.default.svc.cluster.local"
-CoreDNS responds: 10.96.0.1
-Pod A connects to 10.96.0.1:80
-kube-proxy DNAT: 10.96.0.1:80 → 10.244.2.8:8080 (a healthy Pod)
+### How does a request reach a Pod on another node?
+
+Solid arrows trace DNS and application traffic. Dotted arrows show how the node learns the forwarding rules.
+
+```mermaid
+flowchart TD
+    subgraph A["Node A"]
+        P["Client Pod"]
+        K["kube-proxy"]
+        R["Kernel rules · ClusterIP 10.96.0.1:80"]
+        K -. Programs .-> R
+        P -->|3 · Connect to Service| R
+    end
+    P -->|1 · Resolve user-service| D["CoreDNS"]
+    D -->|2 · Return ClusterIP| P
+    API["API server · Services and EndpointSlices"] -. Updates .-> K
+    subgraph B["Node B"]
+        E["Ready Pod · 10.244.2.8:8080"]
+    end
+    R -->|4 · DNAT and route to endpoint| E
 ```
 
-This is the full request path for an inter-service call in Kubernetes.
+**Interview question · Does kube-proxy handle each HTTP request?** In iptables mode, kube-proxy installs the rules. The kernel forwards packets. Many requests on one persistent connection can therefore reach the same Pod.
 
 ---
 
@@ -435,8 +472,8 @@ NAT                       Multiple private IPs share one public IP; SNAT (outbou
 NAT breaks                Inbound connections; P2P; idle TCP connections time out
 Kubernetes flat network   Every Pod can reach every Pod by IP, no NAT; implemented by CNI
 CNI options               Flannel (VXLAN overlay), Calico (BGP, no overlay), Cilium (eBPF)
-Kubernetes Service        Stable ClusterIP → DNAT to healthy Pods via iptables/IPVS/eBPF
-kube-proxy iptables scale Linear O(N) rule evaluation; IPVS or Cilium for large clusters
+Kubernetes Service        Regular ClusterIP → selected ready endpoint
+Linux Service forwarding  iptables or nftables via kube-proxy, or an eBPF replacement
 Service mesh              Sidecar proxy (Envoy) in every Pod; mTLS, tracing, retries; costly
 ```
 

@@ -30,11 +30,9 @@
 
 ### The problem: why browsers restrict cross-origin requests
 
-Imagine you're logged into `bank.com`. Your bank's API trusts your browser's cookies to authenticate you. Now you visit a malicious site, `evil.com`. That page runs JavaScript that tries to call `bank.com/api/transfer?to=attacker&amount=10000`.
+Imagine you are signed in to a bank. Another site submits a form to the bank. If the browser includes your session cookie and the bank accepts the request without checking its origin or a CSRF token, the action could succeed. This is **Cross-Site Request Forgery (CSRF)**.
 
-If browsers allowed JavaScript on `evil.com` to freely make requests to `bank.com`, the malicious site could steal your money by riding your authenticated session. This attack is called **Cross-Site Request Forgery (CSRF)**.
-
-To prevent this, browsers enforce the **Same-Origin Policy**: JavaScript on `evil.com` cannot make requests to `bank.com` (a different origin) and read the response. The browser blocks it.
+The **Same-Origin Policy** limits what scripts can read across origins. A script can trigger some requests without permission to read the response. A bank must protect the action itself.
 
 **What is an "origin"?**
 
@@ -49,7 +47,7 @@ https://www.example.com:443    different subdomain ✗
 https://example.com:443        different subdomain ✗
 ```
 
-The same-origin policy means your JavaScript at `https://app.example.com` cannot make an AJAX call to `https://api.example.com` by default — even though they're the same company.
+A script on `https://app.example.com` needs CORS permission to read an API response from `https://api.example.com` because the hosts differ.
 
 **CORS is the mechanism that lets servers selectively relax this restriction.**
 
@@ -65,8 +63,8 @@ CORS distinguishes between two categories of requests:
 
 **Simple requests** (no preflight needed):
 - Method is GET, POST, or HEAD
-- Content-Type is `application/x-www-form-urlencoded`, `multipart/form-data`, or `text/plain`
-- No custom headers
+- If set by the script, Content-Type uses `application/x-www-form-urlencoded`, `multipart/form-data`, or `text/plain`
+- Script-set headers and their values meet the [CORS safelist requirements](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS#simple_requests)
 
 For simple requests, the browser sends the request with an `Origin` header and checks the response for CORS headers:
 
@@ -87,7 +85,7 @@ If `Access-Control-Allow-Origin` matches the request's `Origin` (or is `*`), the
 
 **Preflight requests** (for non-simple requests):
 
-For requests that could have side effects (PUT, DELETE, PATCH, or any POST with JSON body, or any custom header like `Authorization`), the browser first sends an **OPTIONS preflight** to ask permission:
+Methods such as PUT, DELETE and PATCH, a JSON content type, or a header such as `Authorization` normally trigger an **OPTIONS preflight** when no matching permission is cached. A simple form POST can also change state without a preflight.
 
 ```
 Browser → Server (preflight):
@@ -110,11 +108,31 @@ DELETE /api/resource HTTP/1.1
 ...
 ```
 
-The `Access-Control-Max-Age` header is critical for performance. Without it, the browser sends a preflight before every single cross-origin request. A React SPA making 50 API calls would send 50 preflight OPTIONS requests, doubling network traffic. Setting `Max-Age: 86400` (1 day) caches the permission — subsequent requests skip the preflight.
+The [default preflight cache lifetime](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Access-Control-Max-Age) is **5 seconds**. A longer `Access-Control-Max-Age` can reduce repeated OPTIONS requests for matching permissions. Browsers cap the lifetime.
+
+### Did the actual request reach the server?
+
+Assume a browser fetch in CORS mode, no cached preflight permission and no other browser policy blocking the request.
+
+```mermaid
+flowchart TD
+    A{Preflight required?} -->|No| B[Send actual request]
+    A -->|Yes| C[Send OPTIONS]
+    C --> D{Preflight succeeds?}
+    D -->|No| E[Stop before actual request]
+    D -->|Yes| B
+    B --> F{Response passes CORS checks?}
+    F -->|Yes| G[Script can read response]
+    F -->|No| H[Script sees error. Server may have acted.]
+```
+
+**Interview question** · Can a CORS error appear after the server has changed data?
+
+Yes. A failed response check cannot undo a server-side change. For cookie-authenticated operations, use appropriate CSRF protection and enforce authorization on the server.
 
 ### Credentialed requests (cookies + CORS)
 
-By default, cross-origin requests don't include cookies or authorization headers. To include credentials:
+Cross-origin fetches omit cookies by default. Use `credentials: "include"` to request eligible cookies. SameSite rules and browser privacy settings still apply. An explicitly supplied bearer token is a separate header.
 
 ```javascript
 // Frontend must opt in:
@@ -137,7 +155,7 @@ When credentials are involved, `Access-Control-Allow-Origin: *` is forbidden —
 
 **Mistake 2:** Forgetting `Access-Control-Allow-Headers: Authorization` when your API uses JWT bearer tokens. The preflight will fail and all API calls will be blocked.
 
-**Mistake 3:** Not caching preflight responses (`Access-Control-Max-Age`). On a slow mobile connection, a preflight round trip adds 100–500ms to every API call.
+**Mistake 3:** Assuming every preflight permission lasts a full day. Browser limits and changes to the requested method or headers can cause another preflight.
 
 **Mistake 4:** Confusing "CORS error" with a server error. When the browser logs a CORS error, it often means the server didn't respond with CORS headers — usually because the server returned a 500 error before reaching the CORS middleware.
 
@@ -203,7 +221,7 @@ Serve the stale cached response immediately while revalidating in the background
 ```
 Cache-Control: immutable
 ```
-This response will never change. If the URL doesn't change, the browser should never re-validate it, even on forced reload. Use with content-hashed URLs (`app.a7f3b2.js`). Eliminates all cache validation traffic for static assets.
+`immutable` tells caches the response will stay unchanged **while fresh**. A normal reload can skip validation during that time. A forced reload can override it, and expiration still matters. Use content-hashed URLs such as `app.a7f3b2.js`. See [RFC 8246](https://www.rfc-editor.org/rfc/rfc8246.html#section-2).
 
 **Combining directives:**
 
@@ -250,6 +268,23 @@ ETag: "a7f3b2c9"
 If it has changed, the server returns the full new response with a new ETag.
 
 This conditional request pattern is useful when the cost of validation (one small round trip) is worth avoiding the cost of re-downloading unchanged data. For a 1MB response, a 304 saves ~1MB of bandwidth.
+
+### When does the browser download the body again?
+
+Assume a normal GET, a cacheable resource with an ETag, and no permission to serve stale data.
+
+```mermaid
+flowchart TD
+    A{"Matching cached response?"} -->|No| B["GET → 200 with body"]
+    A -->|Yes| C{"Fresh and reusable without validation?"}
+    C -->|Yes| D["Use cached body locally"]
+    C -->|No| E["GET with If-None-Match"]
+    E --> F{"ETag still matches?"}
+    F -->|Yes| G["304 · Update metadata and reuse body"]
+    F -->|No| H["200 · Download new body and ETag"]
+```
+
+**Interview question · Why can a 304 still feel slow?** It saves the response body, but validation still requires a round trip. A fresh local hit can avoid that trip.
 
 ### Last-Modified: time-based validation
 
@@ -517,8 +552,8 @@ In 1984, John Nagle noticed that interactive applications (like remote terminal 
 - All previously sent data has been acknowledged
 
 ```
-Without Nagle: type "hello" → 5 packets (one per byte)
-With Nagle:    type "hello" → 1 packet (all 5 bytes buffered, sent together when ACK arrives)
+Without Nagle: each small write can be sent without waiting for an ACK.
+With Nagle: the first byte can leave immediately, then later bytes may be grouped.
 ```
 
 ### The problem Nagle creates
@@ -539,7 +574,7 @@ For a database protocol (PostgreSQL, MySQL), this creates a serious performance 
 
 ### TCP_NODELAY: disabling Nagle
 
-Setting `TCP_NODELAY` on a socket disables Nagle's algorithm. Every write is sent as a packet immediately, regardless of outstanding unacknowledged data.
+`TCP_NODELAY` disables the wait imposed by Nagle’s algorithm. TCP still carries a byte stream. The stack can combine writes or split a large write into several segments.
 
 ```python
 import socket
@@ -664,15 +699,15 @@ Connection leaks are insidious: the app works fine under low load but degrades u
 Concept                  Key fact
 ──────────────────────   ──────────────────────────────────────────────────────────────
 Same-origin policy       Browser blocks JS on evil.com from reading responses from bank.com
-CORS                     Server header granting permission for cross-origin browser requests
+CORS                     Controls cross-origin script access to responses
 CORS preflight           OPTIONS request for non-simple requests (DELETE, custom headers)
-Access-Control-Max-Age   Cache preflight; without it, OPTIONS fires before every request
+Access-Control-Max-Age   Preflight cache lifetime, default 5 seconds, subject to browser caps
 Credentialed CORS        Must use exact origin (not *) + Access-Control-Allow-Credentials: true
 Cache-Control: public    CDN may cache
 Cache-Control: private   Only browser may cache
 Cache-Control: no-store  Do not cache anywhere (sensitive data)
 Cache-Control: no-cache  Store but revalidate before use (conditional request)
-Cache-Control: immutable Never revalidate (use with content-hashed URLs)
+Cache-Control: immutable Skip routine revalidation while fresh
 s-maxage                 CDN TTL override (separate from browser max-age)
 ETag + 304               Conditional request; saves bandwidth when content unchanged
 Vary: Accept-Encoding    Separate cache entries per encoding; Vary: Cookie kills CDN caching
@@ -687,7 +722,7 @@ STUN                     Discovers public IP/port for NAT traversal
 TURN                     Media relay fallback when P2P fails (symmetric NAT)
 SFU                      Selective Forwarding Unit for group video; receive once, forward N-1
 TCP Nagle                Buffer small writes until ACK received; reduces packet count
-TCP_NODELAY              Disable Nagle; required for real-time apps, databases, gRPC
+TCP_NODELAY              Disable Nagle for latency-sensitive small writes
 Connection pool          Reuse TCP/DB connections; avoid handshake cost per request
 Pool sizing              ~(CPU cores × 2) for PostgreSQL; PgBouncer for large connection counts
 Connection leak          Borrowed connection never returned; pool exhausts under load
