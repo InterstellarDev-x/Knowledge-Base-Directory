@@ -32,3 +32,7 @@ To host the site, serve the contents of `web/dist/` on a static host. Assets use
 - Add playground metadata in `src/library.ts` and the corresponding model and checks in `src/Lab.tsx`. Append entries to preserve existing numeric identifiers in saved links.
 - The load-balancing model uses one-second time steps, equal routing, a fixed service rate and an unbounded queue. The animated dots illustrate traffic. The TCP, HTTP and pool models also simplify real protocols and scheduling for practice.
 - The original offline HTML lab stays available in the networking directory. The website has its own React versions of those experiments.
+
+## Static lesson diagrams
+
+The reader uses StudyFigure for untagged and text fences. It recognizes aligned reference tables, pairs, arrow sequences and client/server exchanges. The learning paths and more complex architecture diagrams have hand-authored layouts in src/figures.ts. The key is the signature of the normalized Markdown block. After changing a source diagram, review its layout and update its key to match. Unrecognized blocks retain their original text. Mermaid and language-tagged source code use separate renderers.

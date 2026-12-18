@@ -1,3 +1,4 @@
+import StudyFigure from "./StudyFigure";
 import CodeBlock from "./CodeBlock";
 import { use, useEffect, useState, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
@@ -127,7 +128,8 @@ export default function Reader({
                       <Diagram code={source} />
                     </div>
                   );
-                if (!lang || lang === "text") return <pre>{children}</pre>;
+                if (!lang || lang === "text")
+                  return <StudyFigure source={source} />;
                 return <CodeBlock language={lang} source={source} />;
               },
               table: ({ children }) => (

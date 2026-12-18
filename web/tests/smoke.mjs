@@ -163,6 +163,25 @@ try {
   await first.locator("pre.wrapped").waitFor();
   await first.getByRole("button", { name: "Copy" }).click();
   await first.getByText("Copied").waitFor();
+  for (const [slug, count] of [
+    ["ai-agents", 9],
+    ["ai-engineering", 9],
+    ["distributed-systems", 10],
+  ]) {
+    await visit(
+      "read/" +
+        encodeURIComponent("reading-lists/" + slug + "-reading-list.md"),
+    );
+    const map = page.locator(".roadmap");
+    await map.waitFor();
+    assert.equal(await map.locator(".topicBox").count(), count);
+    assert.equal(await map.locator("button").count(), 0);
+    assert.ok((await page.locator(".studyFigure.layout").count()) > 0);
+    await size();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    assert.ok(await map.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   await visit("path/0");
   let links = await page
     .locator(".lesson a")
