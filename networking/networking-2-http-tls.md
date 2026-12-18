@@ -1,13 +1,11 @@
 # Networking — Part 2: HTTP/2, HTTP/3, TLS & WebSockets
+
+[Networking](README.md) · Part 2 of 7 · [Interactive lab](README.md#five-interactive-experiments)
+
 ### How the Modern Web Actually Communicates
 
 > **Level:** Intermediate. Assumes you've read Part 1 (TCP, DNS, HTTP/1.x).
 > **Goal:** Understand why HTTP/2 and HTTP/3 exist (what problems they fix), how TLS secures every HTTPS connection, and how WebSockets enable real-time communication.
-
-> **Series:**
-> - Part 1: OSI model, IP, TCP, UDP, DNS, HTTP/1.x
-> - Part 2 (this file): HTTP/2, HTTP/3/QUIC, TLS/HTTPS, WebSockets
-> - Part 3: TCP congestion control, BGP, Anycast, container networking
 
 ---
 
@@ -474,6 +472,4 @@ gRPC                     HTTP/2 + Protobuf; typed; efficient; standard for inter
 
 ---
 
-*Continue to Part 3: TCP Congestion Control, BGP, Anycast, NAT, Container Networking*
-
-*Last updated: June 2026*
+[1. Fundamentals](networking-1-fundamentals.md) · [All lessons](README.md) · [3. Advanced networking](networking-3-advanced.md)

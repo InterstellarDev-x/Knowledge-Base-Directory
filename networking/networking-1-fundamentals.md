@@ -1,13 +1,11 @@
 # Networking — Part 1: Fundamentals
+
+[Networking](README.md) · Part 1 of 7 · [Interactive lab](README.md#five-interactive-experiments)
+
 ### How Data Moves Across the Internet
 
 > **Level:** Beginner. No prior networking knowledge assumed.
 > **Goal:** By the end of this file you will understand how a packet travels from your laptop to a server in another country and back — every layer of that journey.
-
-> **Series:** This is Part 1 of 3.
-> - Part 1 (this file): OSI model, IP, TCP, UDP, DNS, HTTP/1.x
-> - Part 2: HTTP/2, HTTP/3/QUIC, TLS/HTTPS, WebSockets
-> - Part 3: TCP congestion control, BGP, Anycast, container networking
 
 ---
 
@@ -730,6 +728,4 @@ Bufferbloat            large router buffers hide congestion, cause high but stab
 
 ---
 
-*Continue to Part 2: HTTP/2, HTTP/3/QUIC, TLS, WebSockets*
-
-*Last updated: June 2026*
+[All lessons](README.md) · [2. HTTP and TLS](networking-2-http-tls.md)

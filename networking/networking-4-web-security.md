@@ -1,14 +1,11 @@
 # Networking — Part 4: Web Security, Caching & Real-Time Protocols
+
+[Networking](README.md) · Part 4 of 7 · [Interactive lab](README.md#five-interactive-experiments)
+
 ### CORS · HTTP Caching · HSTS · SNI · mTLS · WebRTC · TCP Nagle · Connection Pooling
 
 > **Level:** Intermediate to Advanced. Assumes Parts 1–3.
 > **Goal:** Cover the networking topics that appear in FAANG interviews but weren't in Parts 1–3 — browser security models, HTTP caching semantics, TLS extensions, real-time protocols, and the subtle TCP behaviors that trip up real-time system design.
-
-> **Series:**
-> - Part 1: OSI model, IP, TCP, UDP, DNS, HTTP/1.x
-> - Part 2: HTTP/2, HTTP/3/QUIC, TLS, WebSockets
-> - Part 3: TCP congestion control, BGP, Anycast, NAT, container networking
-> - Part 4 (this file): CORS, HTTP caching, HSTS, SNI, mTLS, WebRTC, TCP Nagle, connection pooling
 
 ---
 
@@ -526,6 +523,21 @@ WebRTC uses UDP (via SRTP — Secure Real-time Transport Protocol):
 
 WebRTC is adaptive: if packet loss increases, it drops resolution or frame rate. This is why video calls don't freeze on a spotty connection — they degrade gracefully.
 
+### Which server carries the media?
+
+```mermaid
+flowchart TD
+    A[Peer A] <-->|Exchange offers and candidates| S[Signaling service]
+    B[Peer B] <-->|Exchange offers and candidates| S
+    A -. Discover mapped address .-> T[STUN]
+    B -. Discover mapped address .-> T
+    A <-->|Direct media if selected| B
+    A <-->|Relayed media| R[TURN relay]
+    R <-->|Relayed media| B
+```
+
+The solid media paths are alternatives. ICE selects a working candidate pair. A direct path leaves media off the signaling server, while a TURN path consumes relay bandwidth.
+
 ### WebRTC in system design interviews
 
 When designing a video calling system, the answer structure is:
@@ -730,6 +742,4 @@ Connection leak          Borrowed connection never returned; pool exhausts under
 
 ---
 
-*This completes the Networking series (Parts 1–4).*
-
-*Last updated: June 2026*
+[3. Advanced networking](networking-3-advanced.md) · [All lessons](README.md) · [5. System design](networking-5-system-design.md)

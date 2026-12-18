@@ -1,13 +1,11 @@
 # Networking — Part 3: Advanced Concepts
+
+[Networking](README.md) · Part 3 of 7 · [Interactive lab](README.md#five-interactive-experiments)
+
 ### TCP Internals · BGP · Anycast · NAT · Container Networking
 
 > **Level:** Advanced. Assumes Parts 1 and 2.
 > **Goal:** Understand how TCP avoids congesting the internet, how global routing works (BGP), how CDNs and DNS use Anycast, how NAT works (and why it breaks things), and how containers and Kubernetes handle networking.
-
-> **Series:**
-> - Part 1: OSI model, IP, TCP, UDP, DNS, HTTP/1.x
-> - Part 2: HTTP/2, HTTP/3/QUIC, TLS, WebSockets
-> - Part 3 (this file): TCP congestion control, BGP, Anycast, NAT, container networking
 
 ---
 
@@ -212,6 +210,17 @@ A user in Paris queries 1.1.1.1
 Multiple servers/locations advertise the same IP prefix via BGP. Each router in the internet's routing table sees multiple paths to that prefix (one from each Anycast location) and routes new packets to the "closest" one according to BGP path selection.
 
 Because BGP's shortest path is not geographic (it's based on AS hop count and business agreements), "closest" in Anycast means "fewest BGP hops" or "best BGP path" — which usually correlates with geographic proximity but not always.
+
+Two sites announce the same prefix. This ISP prefers its peering route. If that route disappears, traffic may shift after BGP converges.
+
+```mermaid
+flowchart LR
+    U[Client] --> I[ISP router]
+    I -->|Preferred peer| A["Site A · 192.0.2.0/24"]
+    I -. Alternative via transit .-> B["Site B · 192.0.2.0/24"]
+```
+
+**What happens to a live TCP session?** If the next packet reaches a site without the connection state, the session can break. A fresh request can establish a new connection to that site.
 
 ### Where Anycast is used
 
@@ -479,6 +488,4 @@ Service mesh              Sidecar proxy (Envoy) in every Pod; mTLS, tracing, ret
 
 ---
 
-*This completes the Networking series (Parts 1–3).*
-
-*Last updated: June 2026*
+[2. HTTP and TLS](networking-2-http-tls.md) · [All lessons](README.md) · [4. Web security and performance](networking-4-web-security.md)
