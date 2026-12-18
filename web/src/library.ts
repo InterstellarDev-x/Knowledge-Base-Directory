@@ -4,15 +4,34 @@ const bodies = import.meta.glob(
     "../../*.md",
     "../../{networking,reading-lists,system-design,array interviews,interview tree,intreview graph,string interview}/**/*.md",
   ],
-  { query: "?raw", import: "default", eager: false },
-) as Record<string, () => Promise<string>>;
-const cache = new Map<string, Promise<string>>();
-export function loadLesson(file: string) {
-  const existing = cache.get(file);
-  if (existing) return existing;
-  const task = bodies["../../" + file]();
-  cache.set(file, task);
-  return task;
+  { query: "?url&no-inline", import: "default", eager: true },
+) as Record<string, string>;
+
+const cache = new Map<string, string>();
+export async function loadLesson(
+  file: string,
+  signal: AbortSignal,
+  retry: boolean,
+) {
+  const cached = cache.get(file);
+  if (cached !== undefined) return cached;
+  const url = bodies["../../" + file];
+  if (!url) throw new Error("Lesson missing from build");
+  const response = await fetch(url, {
+    signal,
+    cache: retry ? "reload" : "default",
+  });
+  // Static hosts may return the SPA shell with HTTP 200 for a missing asset.
+  if (
+    !response.ok ||
+    response.headers.get("content-type")?.includes("text/html")
+  )
+    throw new Error("Lesson unavailable");
+  const source = await response.text();
+  if (!source.trim() || /^\s*(?:<!doctype html|<html)/i.test(source))
+    throw new Error("Invalid lesson response");
+  cache.set(file, source);
+  return source;
 }
 const modules = import.meta.glob(
   [

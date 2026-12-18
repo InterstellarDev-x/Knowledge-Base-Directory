@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, lazy, Suspense } from "react";
+import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Layers,
@@ -24,7 +24,7 @@ import Lab from "./Lab";
 import "@fontsource-variable/manrope";
 import "@fontsource-variable/jetbrains-mono";
 import "./style.css";
-const Reader = lazy(() => import("./Reader"));
+import Reader from "./Reader";
 function useList(key: string) {
   const [values, set] = useState<string[]>(() => {
     try {
@@ -241,17 +241,15 @@ function App() {
       </header>
       <main className="wrap">
         {page === "read" && docs[id] ? (
-          <Suspense fallback="Loading lesson…">
-            <Reader
-              key={id}
-              file={id}
-              section={new URLSearchParams(params).get("section")}
-              path={p}
-              bookmark={mark(id)}
-              done={done.includes(id)}
-              finish={() => finish(id)}
-            />
-          </Suspense>
+          <Reader
+            key={id}
+            file={id}
+            section={new URLSearchParams(params).get("section")}
+            path={p}
+            bookmark={mark(id)}
+            done={done.includes(id)}
+            finish={() => finish(id)}
+          />
         ) : page === "path" && p ? (
           <>
             <a className="back" href="#/">

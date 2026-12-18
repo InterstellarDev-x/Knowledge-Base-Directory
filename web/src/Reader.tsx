@@ -1,6 +1,6 @@
 import StudyFigure from "./StudyFigure";
 import CodeBlock from "./CodeBlock";
-import { use, useEffect, useState, useRef, type ReactNode } from "react";
+import { useEffect, useState, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
@@ -40,22 +40,80 @@ function Diagram({ code }: { code: string }) {
     <code>{code}</code>
   );
 }
-export default function Reader({
-  file,
-  path,
-  section,
-  done,
-  finish,
-  bookmark,
-}: {
+type ReaderProps = {
   file: string;
   path?: Path;
   section: string | null;
   done: boolean;
   finish: () => void;
   bookmark: ReactNode;
-}) {
-  const markdown = use(loadLesson(file));
+};
+
+export default function Reader(props: ReaderProps) {
+  const { file } = props;
+  const [attempt, retry] = useState(0);
+  const [markdown, setMarkdown] = useState<string>();
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    let current = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    loadLesson(file, controller.signal, attempt > 0)
+      .then((source) => {
+        if (current) setMarkdown(source);
+      })
+      .catch(() => {
+        if (current) fail(true);
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [file, attempt]);
+  if (markdown !== undefined) return <Lesson {...props} markdown={markdown} />;
+  const github =
+    "https://github.com/InterstellarDev-x/Knowledge-Base-Directory/blob/main/" +
+    file.split("/").map(encodeURIComponent).join("/");
+  return (
+    <section>
+      <h1>{title(file)}</h1>
+      {failed ? (
+        <>
+          <p role="alert">
+            The lesson didn’t load. Retry the request or refresh to get the
+            latest site version.
+          </p>
+          <div className="related">
+            <button
+              onClick={() => {
+                fail(false);
+                retry((n) => n + 1);
+              }}
+            >
+              Retry lesson
+            </button>
+            <button onClick={() => location.reload()}>Refresh site</button>
+            <a href={github}>Read on GitHub</a>
+          </div>
+        </>
+      ) : (
+        <p role="status">Loading lesson…</p>
+      )}
+    </section>
+  );
+}
+
+function Lesson({
+  markdown,
+  file,
+  path,
+  section,
+  done,
+  finish,
+  bookmark,
+}: ReaderProps & { markdown: string }) {
   const container = useRef<HTMLElement>(null);
   const next = path?.files[path.files.indexOf(file) + 1];
   useEffect(() => {
