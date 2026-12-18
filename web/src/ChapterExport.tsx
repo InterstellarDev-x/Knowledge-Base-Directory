@@ -1,6 +1,6 @@
 import { useRef, useState, type RefObject } from "react";
 import { Copy, Download, FileCode2, FileText, X } from "lucide-react";
-import { title } from "./library";
+
 import { chapterHTML } from "./chapterHTML";
 import "./export.css";
 
@@ -26,7 +26,8 @@ export default function ChapterExport({
   markdown: string;
   article: RefObject<HTMLElement | null>;
 }) {
-  const modal = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
   const [status, notice] = useState("");
   const [manual, showManual] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,7 +52,7 @@ export default function ChapterExport({
       if (html) {
         notice("Preparing offline HTML…");
         const text = await chapterHTML(article.current, file);
-        if (!modal.current?.open) return;
+        if (!panel.current?.matches(":popover-open")) return;
         download(filename.replace(/\.md$/i, ".html"), text, "text/html");
       } else download(filename, markdown, "text/markdown");
       notice((html ? "HTML" : "Markdown") + " download started.");
@@ -62,73 +63,35 @@ export default function ChapterExport({
     }
   }
   return (
-    <>
+    <div className="chapterExport">
       <button
         className="exportTrigger"
-        onClick={() => {
-          notice("");
-          showManual(false);
-          modal.current?.showModal();
-        }}
-        aria-haspopup="dialog"
+        popoverTarget="chapter-actions"
+        aria-label={open ? "Close export" : "Export"}
+        title={open ? "Close export" : "Export chapter"}
+        aria-expanded={open}
+        aria-controls="chapter-actions"
       >
-        <Download /> Export
+        <Download aria-hidden />
+        <X aria-hidden />
       </button>
-      <dialog
-        ref={modal}
+      <div
+        id="chapter-actions"
         className="exportBox"
-        aria-labelledby="exportTitle"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) modal.current?.close();
+        ref={panel}
+        popover="auto"
+        role="group"
+        aria-label="Export chapter"
+        onToggle={(e) => {
+          const visible = e.currentTarget.matches(":popover-open");
+          setOpen(visible);
+          if (!visible) {
+            notice("");
+            showManual(false);
+          }
         }}
       >
-        <div>
-          <div className="flex">
-            <h2 id="exportTitle">Export chapter</h2>
-            <button
-              aria-label="Close export"
-              onClick={() => modal.current?.close()}
-            >
-              <X />
-            </button>
-          </div>
-          <p>{title(file)}</p>
-          <button
-            aria-label="Copy Markdown"
-            className="exportOption"
-            onClick={copy}
-            disabled={busy}
-          >
-            <Copy />
-            <span>
-              <strong>Copy Markdown</strong>Paste the full chapter into an AI
-              chat.
-            </span>
-          </button>
-          <button
-            className="exportOption"
-            aria-label="Download Markdown"
-            onClick={() => save(false)}
-            disabled={busy}
-          >
-            <FileText />
-            <span>
-              <strong>Download Markdown</strong>Original .md file with code and
-              diagram source.
-            </span>
-          </button>
-          <button
-            className="exportOption"
-            aria-label="Download HTML"
-            onClick={() => save(true)}
-            disabled={busy}
-          >
-            <FileCode2 />
-            <span>
-              <strong>Download HTML</strong>Read offline with diagrams and
-              highlighted code.
-            </span>
-          </button>
+        <div className="exportFeedback">
           <div role="status">{status}</div>
           {manual && (
             <textarea
@@ -144,7 +107,33 @@ export default function ChapterExport({
             />
           )}
         </div>
-      </dialog>
-    </>
+        <button
+          className="exportOption"
+          onClick={() => save(true)}
+          disabled={busy}
+        >
+          <span>Download HTML</span>
+          <i>
+            <FileCode2 aria-hidden />
+          </i>
+        </button>
+        <button
+          className="exportOption"
+          onClick={() => save(false)}
+          disabled={busy}
+        >
+          <span>Download Markdown</span>
+          <i>
+            <FileText aria-hidden />
+          </i>
+        </button>
+        <button className="exportOption" onClick={copy} disabled={busy}>
+          <span>Copy Markdown</span>
+          <i>
+            <Copy aria-hidden />
+          </i>
+        </button>
+      </div>
+    </div>
   );
 }

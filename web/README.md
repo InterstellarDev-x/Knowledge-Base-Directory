@@ -39,6 +39,6 @@ The reader uses StudyFigure for untagged and text fences. It recognizes aligned 
 
 ## Chapter exports
 
-In any open lesson, select Export to copy the original Markdown or download a Markdown or standalone HTML file. The HTML version includes styled code, static figures and expanded answers. If Mermaid is still unavailable after five seconds, its diagram source is preserved. Links to other lessons return to the site. Export happens in the browser and sends nothing to an AI provider.
+In any open lesson, select the round download icon at the bottom right to copy the original Markdown or download a Markdown or standalone HTML file. The HTML version includes styled code, static figures and expanded answers. If Mermaid is still unavailable after five seconds, its diagram source is preserved. Links to other lessons return to the site. Export happens in the browser and sends nothing to an AI provider.
 
 With the production preview running, use node tests/export.mjs to check the clipboard fallback, Markdown fidelity and offline HTML.

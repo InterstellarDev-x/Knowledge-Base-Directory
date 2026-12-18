@@ -139,12 +139,12 @@ function Lesson({
           {path?.name || "Catalog"}
         </a>
         {bookmark}
-        <ChapterExport file={file} markdown={markdown} article={container} />
         <button className="primary" onClick={finish}>
           <CheckCircle2 />
           {done ? "Completed" : "Mark complete"}
         </button>
       </div>
+      <ChapterExport file={file} markdown={markdown} article={container} />
       <div className="reader">
         <aside>
           {labs.map(

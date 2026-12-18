@@ -47,8 +47,19 @@ try {
         encodeURIComponent(file),
     );
     await page.locator("article h1").first().waitFor();
+    const trigger = page.locator(".exportTrigger");
+    const before = await trigger.boundingBox();
+    await page.evaluate(() => window.scrollBy(0, 600));
+    assert.deepEqual(await trigger.boundingBox(), before);
     await click("Export");
-    const modal = page.getByRole("dialog");
+    const modal = page.getByRole("group", { name: "Export chapter" });
+    await modal.waitFor();
+    await click("Close export");
+    await modal.waitFor({ state: "hidden" });
+    await click("Export");
+    await page.mouse.click(10, 100);
+    await modal.waitFor({ state: "hidden" });
+    await click("Export");
     await modal.waitFor();
     assert.ok(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth));
     assert.ok(
