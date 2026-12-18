@@ -37,7 +37,7 @@
   height: 24px;
   stroke-width: 2.2;
   transition:
-    transform 0.2s ease,
+    transform 280ms cubic-bezier(0.18, 0.8, 0.25, 1),
     opacity 0.16s;
 }
 .exportTrigger svg:last-child {
@@ -63,33 +63,82 @@
   max-width: calc(100vw - var(--fab-right) - 6px);
   width: max-content;
   padding: 6px;
-  overflow: auto;
+  overflow: visible;
+  transition:
+    display 260ms allow-discrete,
+    overlay 260ms allow-discrete;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
   pointer-events: none;
 }
 .exportBox:popover-open {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 12px;
 }
-.exportOption,
-.exportFeedback {
+.exportBox:popover-open :is(.exportOption, .exportFeedback) {
   pointer-events: auto;
 }
 .exportOption {
   --accent: var(--mint);
+  --travel: 64px;
+  --enter: 80ms;
+  --exit: 0ms;
   gap: 12px;
   max-width: 100%;
   transform-origin: calc(100% - 22px) center;
-  animation: exportRise 0.25s cubic-bezier(0.2, 0.78, 0.24, 1.12) backwards;
+  opacity: 0;
+  transform: translateY(var(--travel)) scale(0.32);
+  transition:
+    transform 195ms cubic-bezier(0.45, 0, 0.76, 0.4) var(--exit),
+    opacity 150ms ease-in var(--exit);
 }
 .exportOption:nth-last-child(2) {
   --accent: #bea0ff;
-  animation-delay: 45ms;
+  --travel: 120px;
+  --enter: 40ms;
+  --exit: 30ms;
 }
 .exportOption:nth-last-child(3) {
   --accent: #ffbc77;
-  animation-delay: 90ms;
+  --travel: 176px;
+  --enter: 0ms;
+  --exit: 60ms;
+}
+.exportOption span {
+  opacity: 0;
+  transform: translateX(12px);
+  transition:
+    opacity 100ms,
+    transform 150ms;
+}
+.exportBox:popover-open .exportOption {
+  opacity: 1;
+  transform: none;
+  transition:
+    transform 320ms cubic-bezier(0.16, 0.88, 0.28, 1.06) var(--enter),
+    opacity 130ms ease-out var(--enter);
+}
+.exportBox:popover-open .exportOption span {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 165ms ease-out calc(var(--enter) + 80ms),
+    transform 230ms ease-out calc(var(--enter) + 80ms);
+}
+@starting-style {
+  .exportBox:popover-open .exportOption {
+    opacity: 0;
+    transform: translateY(var(--travel)) scale(0.32);
+  }
+  .exportBox:popover-open .exportOption span {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+@media (max-height: 480px) {
+  .exportBox {
+    overflow: auto;
+  }
 }
 .exportOption span,
 .exportFeedback {
@@ -123,8 +172,8 @@
   border-color: var(--accent);
   color: var(--accent);
 }
-.exportOption:active {
-  transform: scale(0.97);
+.exportOption:active i {
+  transform: scale(0.93);
 }
 .exportFeedback:not(:has([role="status"]:empty)) {
   width: min(270px, 100%);
@@ -140,28 +189,24 @@
   height: 85px;
   font: 13px var(--mono);
 }
-@keyframes exportRise {
-  from {
-    opacity: 0;
-    transform: translateY(48px) scale(0.56);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .exportOption,
-  .exportTrigger svg.lucide {
-    animation: none;
-    transition: none;
-  }
-}
-.chapterExport:has(.exportBox:popover-open)::before {
+.chapterExport::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 19;
   background: rgb(5 9 12 / 62%);
   backdrop-filter: blur(1.5px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms ease;
+}
+.chapterExport:has(.exportBox:popover-open)::before {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chapterExport::before,
+  .chapterExport * {
+    transition: none !important;
+  }
 }
